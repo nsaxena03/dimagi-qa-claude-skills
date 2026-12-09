@@ -1,0 +1,98 @@
+---
+name: update-master-plan
+description: Use after QA on a ticket is finished to fold its lasting regression cases into the team's master test plan (MTP) Google Sheet - Connect web, Connect mobile, or a CommCare HQ feature master. Triggered by "update the master plan for CCCT-1234", "add these to the MTP", "add the regression cases to the master plan", "QA is done, update master plans", or any request to carry a ticket's test cases into a [Master] sheet for future regression runs. Picks only durable feature cases (drops one-off deploy/migration/defect checks), rewrites them in the target sheet's own format, adds or extends the workflow tab and its Test Tracker row, and confirms with the user before writing.
+---
+
+# Update Master Plan
+
+## Why this exists
+
+A ticket's QA plan (usually written by `qa-ticket-prep`) is tuned to one release: it tests the diff, the migration, the unmerged PR, the legacy data. The master test plan (MTP) is what the team re-runs every regression cycle, so it should hold only behaviour that will still be true next quarter. This skill does that filtering and then writes the survivors into the right master sheet so they look like they were always there.
+
+The master sheets are shared, team-owned documents. Treat every write as outward-facing: show the user exactly what will be added and where, get a clear yes, touch nothing else, and read it back afterwards.
+
+## Inputs to gather
+
+1. **The ticket key** (CCCT-…, QA-…, SAAS-…). Read the Jira ticket and its comments, especially the final QA comment. It tells you what shipped, what changed after defects, and what was descoped. The master plan must describe the *final* behaviour, not the first draft.
+2. **The ticket's QA plan.** Look for the workbook or generator script `qa-ticket-prep` produced (e.g. `CCCT-2782_Test_Plan.xlsx` / `gen_ccct2782.py` in that ticket's worktree), plus any results the `qa-run-test-plan` skill wrote back. If you can't find it, ask the user where it is rather than re-deriving cases from the diff.
+   - **Start from its `Master Plan Cases` tab when it has one.** That's the proposal Nitin already reviewed: rows in the master's format, plus `From plan case(s)` and `Master action` review columns and a "Not carried to master" block. Treat it as the starting set. Re-check each row against the final QA outcome: drop or reword rows whose behaviour changed after defects or was descoped, and add a row only if QA proved a durable behaviour the proposal missed. Then go to step 4 (confirm). Steps 1–3 below are only to verify the target tab, IDs and format still fit the live sheet.
+   - Plans written before that tab existed won't have it. Then do steps 1–3 in full.
+3. **The target master plan.** See `references/master-plans.md` for the known sheets and how to tell which one a ticket belongs to. If the ticket is HQ, or the right sheet isn't listed, ask the user for the link. The QA shared Drive is the fallback index for finding one.
+
+## Workflow
+
+### 1. Pick the target sheet and tab
+
+- Decide the platform from the ticket: Connect web (commcare-connect web UI), Connect mobile (commcare-android Connect/PersonalID flows), or CommCare HQ (an HQ feature master in the Drive). A ticket can touch two. Then it gets rows in both sheets, each written for that platform.
+- List the sheet's tabs, and read **Read Me** if there is one: it can define conventions.
+- Search every workflow tab for cases that already cover this feature (search on the screen name, key field names and button labels). Three outcomes:
+  - **An existing tab covers this workflow.** Append to it and continue its ID numbering.
+  - **An existing case already asserts the same thing.** Don't add a duplicate. If the behaviour changed, propose *editing* that case and show the before/after.
+  - **Nothing covers it.** Propose a new tab named after the screen or workflow as users know it, not after the ticket.
+- **Group by page, split by section.** When one page hosts several workflows, keep them in one tab named for the page and separate them with section rows. Each section gets its own ID prefix. Example: the web tab "My Organization" has an "Organization Home" section (`OrgHome_01…`, the Details tab) and an "Organization Members" section (`OrgMembers_01…`, the Members tab). A new workflow on an existing page means a new section, not a new tab. Renaming a tab also means renaming its Test Tracker row, because the tracker looks tabs up by name.
+
+### 2. Choose the durable cases
+
+Go through the ticket plan case by case.
+
+**Keep** cases that assert lasting product behaviour:
+- what the screen shows and that the core flow works end to end
+- options a dropdown offers, defaults, field limits
+- validation rules and their exact error messages
+- permission and role visibility (who can see, edit or reach the page)
+- uniqueness rules and URL/identity behaviour
+- adjacent flows that share the changed code and will keep sharing it (e.g. a create wizard that uses the same form)
+
+**Drop** cases tied to this release only:
+- data migrations and "existing data after deploy" checks
+- legacy-data cases that can't be recreated through the UI any more
+- "the template rework didn't break tab X" smoke checks
+- PR/merge-overlap checks, and devtools forgeries written to probe this diff (keep one only if the sheet already has a security section)
+- suspected-defect probes, unless the fix is now confirmed behaviour
+- generic browser, layout and accessibility sweeps (master plans have their own, or don't want them per feature)
+
+Fold small related checks together where the master style is terser. For example, multi-line tidying goes into the validation case. The aim is the fewest cases that still catch a regression in each distinct behaviour. 8-12 cases for a medium feature is typical.
+
+### 3. Rewrite in the sheet's own format
+
+Read 1-2 recent tabs of the target sheet first and mirror them exactly:
+- **Columns and order.** They differ between sheets, e.g. web `… Outcome | Status (Pass/Fail) | Ticket/ Bug | Comments` vs mobile `… Expected Outcome | Status (Pass/Fail) | Ticket/ Bug ID | Comments | Notes`.
+- **ID scheme**, e.g. `Re-Learn_01`, `Manage profile_01`. For a new tab, derive a short prefix from the tab name and zero-pad to two digits.
+- **Section rows**, if the tab style has them (mobile tabs start with a section-name row). A section row has the section name in column A, merged across every column, bold, centred and filled light yellow. Keep the Status dropdown off section rows.
+- **Phrasing.** "Verify …" descriptions, numbered steps using the sheet's navigation shorthand (`Navigate to opp dashboard >> …`), and outcomes as "- " bullet lines.
+
+Generalise so the case doesn't rot:
+- Remove PR numbers, "unmerged" notes, staging-only URLs (paths are fine), and today's dates.
+- Make time-relative values relative: "current year down to 2000", not "2026 down to 2000".
+- Use role-based accounts ("org admin", "PID user", "User B = admin with X permission"), not this ticket's seeded names, unless the sheet keeps named accounts in a prerequisite row.
+- Leave the **Ticket/ Bug** column and Status blank. Ticket/ Bug is where testers link bug or issue tickets raised against a case during a regression run. It is **not** for the ticket whose cases you're carrying over. Some web tabs still label this column "QA Ticket", but it's the same column with the same rule.
+
+### 4. Confirm with the user before writing
+
+Show:
+- the target sheet and tab (new or existing), and whether a Test Tracker row will be added
+- a compact table of every row: ID, description, short pass condition
+- which plan cases you dropped and why (one line each)
+- any existing master case you propose to edit, as before/after
+
+Wait for an explicit yes. The user may trim or reword. Apply that, and re-show if the changes were substantial.
+
+### 5. Write to the sheet
+
+Follow `references/sheet-writing.md`. It covers reading tabs, duplicating a tab to inherit formatting and the Status dropdown, pasting multi-line cells safely, extending an existing tab, and the Test Tracker row. Rules that matter most:
+- Touch only the new tab or new rows, and the one tracker row. Don't "fix" existing rows you weren't asked to change. If you spot a problem in them, report it instead.
+- If a write lands wrong, undo it immediately (Ctrl+Z), then check the result and tell the user what happened.
+- Don't silently clobber the user's clipboard. Use the synthetic-paste route; if you must use the system clipboard, say so.
+
+### 6. Verify and report
+
+- Read the tab back (gviz HTML + page text) and check every ID, description, steps, outcome and ticket value landed in the right column.
+- Check the Status dropdown covers every new row.
+- Check the Test Tracker row: its count formulas point at the tab's real Status column, and the Total equals the new case count.
+- Report to the user: tab link, rows added (count + IDs), tracker row, the dropped cases, and anything odd you noticed but didn't change.
+- If a project memory exists for the ticket, note that its cases are now in the master plan.
+
+## References
+
+- `references/master-plans.md`: known master sheets, how to choose one, and their layouts. Update it when the user shares a new master plan link.
+- `references/sheet-writing.md`: browser mechanics for reading and writing Google Sheets via Claude in Chrome when no Sheets connector is available.
